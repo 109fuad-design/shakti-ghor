@@ -1,0 +1,38 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Order {
+  id          String   @id @default(cuid())
+  name        String
+  phone       String
+  address     String
+  quantity    Int      @default(1)
+  total       Float    @default(750)
+  ipAddress   String?
+  status      String   @default("Processing") // Processing, Confirmed, Called, Phone Off, Completed, Returned, Incomplete
+  fraudScore  Int      @default(0)
+  fraudReason String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  regularPrice Float
+  offerPrice   Float
+  imageUrl    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
