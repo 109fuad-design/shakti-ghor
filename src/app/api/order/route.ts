@@ -11,14 +11,62 @@ export async function POST(request: Request) {
     const ipAddress = request.headers.get('x-forwarded-for') || '127.0.0.1';
     const db = getDb();
 
-    // Get the active product price
-    let unitPrice = 750;
-    try {
-      const activeProduct = await db.execute('SELECT offerPrice FROM "Product" WHERE isActive = 1 LIMIT 1');
-      if (activeProduct.rows.length > 0 && activeProduct.rows[0].offerPrice) {
-        unitPrice = Number(activeProduct.rows[0].offerPrice);
+    // Determine source from referrer or UTM params
+    let source = data.source || null;
+    const referer = request.headers.get('referer') || '';
+    if (!source) {
+      const url = new URL(request.url);
+      const utmSource = url.searchParams.get('utm_source');
+      if (utmSource) {
+        source = utmSource;
+      } else if (referer.includes('facebook.com') || referer.includes('fb.com')) {
+        source = 'Facebook';
+      } else if (referer.includes('google.com')) {
+        source = 'Google';
+      } else {
+        source = 'Direct';
       }
-    } catch { /* fallback to 750 */ }
+    }
+
+    // Check for incomplete fields — auto-set Incomplete status
+    const isIncomplete = !data.name?.trim() || !data.phone?.trim() || !data.address?.trim();
+
+    // Get the active product for pricing
+    let unitPrice = 699;
+    let productId: string | null = null;
+    let productName: string | null = null;
+    let pricingTiers: any[] = [];
+
+    try {
+      const activeProduct = await db.execute('SELECT id, name, offerPrice, pricingTiers FROM "Product" WHERE isActive = 1 LIMIT 1');
+      if (activeProduct.rows.length > 0) {
+        const ap = activeProduct.rows[0];
+        productId = ap.id as string;
+        productName = ap.name as string;
+        unitPrice = Number(ap.offerPrice) || 699;
+        pricingTiers = ap.pricingTiers ? JSON.parse(ap.pricingTiers as string) : [];
+      }
+    } catch { /* fallback to defaults */ }
+
+    // If a specific pricing tier was selected, use that price
+    const selectedTierIndex = data.selectedTier ?? null;
+    const quantity = Math.max(1, Math.min(10, Number(data.quantity) || 1));
+    let total: number;
+
+    if (selectedTierIndex !== null && pricingTiers.length > 0 && pricingTiers[selectedTierIndex]) {
+      const tier = pricingTiers[selectedTierIndex];
+      total = Number(tier.price);
+    } else if (pricingTiers.length > 0) {
+      // Find matching tier by quantity
+      const matchedTier = pricingTiers.find((t: any) => Number(t.qty) === quantity);
+      if (matchedTier) {
+        total = Number(matchedTier.price);
+      } else {
+        total = quantity * unitPrice;
+      }
+    } else {
+      total = quantity * unitPrice;
+    }
 
     // Fraud Control System
     const today = new Date();
@@ -39,7 +87,7 @@ export async function POST(request: Request) {
     // Duplicate Number Detection
     const dupResult = await db.execute({
       sql: 'SELECT COUNT(*) as cnt FROM "Order" WHERE phone = ? AND status != ?',
-      args: [data.phone, 'Returned'],
+      args: [data.phone || '', 'Returned'],
     });
     const hasDuplicate = Number(dupResult.rows[0]?.cnt ?? 0) > 0;
 
@@ -64,20 +112,22 @@ export async function POST(request: Request) {
       fraudReason += 'Rapid Submission. ';
     }
 
+    // Determine status
     let status = 'Processing';
-    if (fraudScore > 80) {
+    if (isIncomplete) {
+      status = 'Incomplete';
+      fraudReason += 'Incomplete Info. ';
+    } else if (fraudScore > 80) {
       status = 'Incomplete';
     }
 
     const id = generateId();
-    const quantity = Math.max(1, Math.min(10, Number(data.quantity) || 1));
-    const total = quantity * unitPrice;
     const now = new Date().toISOString();
 
     await db.execute({
-      sql: `INSERT INTO "Order" (id, name, phone, address, quantity, total, ipAddress, status, fraudScore, fraudReason, createdAt, updatedAt) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      args: [id, data.name, data.phone, data.address, quantity, total, ipAddress, status, fraudScore, fraudReason.trim() || null, now, now],
+      sql: `INSERT INTO "Order" (id, name, phone, address, quantity, total, ipAddress, status, fraudScore, fraudReason, source, courierStatus, productId, productName, createdAt, updatedAt) 
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [id, data.name || '', data.phone || '', data.address || '', quantity, total, ipAddress, status, fraudScore, fraudReason.trim() || null, source, null, productId, productName, now, now],
     });
 
     return NextResponse.json({ success: true, orderId: id, quantity, total, unitPrice });

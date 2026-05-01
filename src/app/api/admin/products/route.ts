@@ -6,6 +6,16 @@ function generateId() {
   return 'prd_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 8);
 }
 
+function generateSlug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, '')
+    .replace(/[\s_]+/g, '-')
+    .replace(/-+/g, '-')
+    .trim()
+    .substring(0, 50) || 'product-' + Date.now().toString(36);
+}
+
 export async function GET() {
   try {
     const db = getDb();
@@ -29,23 +39,28 @@ export async function POST(request: Request) {
     const id = generateId();
     const now = new Date().toISOString();
 
+    // Auto-generate slug if not provided
+    const slug = data.slug?.trim() || generateSlug(data.name);
+
     // If this product is set as active, deactivate all others
     if (data.isActive) {
       await db.execute('UPDATE "Product" SET isActive = 0');
     }
 
     await db.execute({
-      sql: `INSERT INTO "Product" (id, name, description, heroTitle, heroSubtitle, regularPrice, offerPrice, imageUrl, benefits, reviewsData, honesty, isActive, createdAt, updatedAt)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      sql: `INSERT INTO "Product" (id, name, slug, description, heroTitle, heroSubtitle, regularPrice, offerPrice, imageUrl, pricingTiers, benefits, reviewsData, honesty, isActive, createdAt, updatedAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         id,
         data.name,
+        slug,
         data.description || null,
         data.heroTitle || null,
         data.heroSubtitle || null,
         parseFloat(data.regularPrice),
         parseFloat(data.offerPrice),
         data.imageUrl || '/product.png',
+        data.pricingTiers ? JSON.stringify(data.pricingTiers) : null,
         data.benefits ? JSON.stringify(data.benefits) : null,
         data.reviewsData ? JSON.stringify(data.reviewsData) : null,
         data.honesty ? JSON.stringify(data.honesty) : null,
@@ -55,7 +70,7 @@ export async function POST(request: Request) {
       ],
     });
 
-    return NextResponse.json({ success: true, id });
+    return NextResponse.json({ success: true, id, slug });
   } catch (error) {
     console.error(error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
@@ -73,21 +88,25 @@ export async function PATCH(request: Request) {
     const db = getDb();
     const now = new Date().toISOString();
 
+    const slug = data.slug?.trim() || generateSlug(data.name);
+
     // If setting as active, deactivate all others first
     if (data.isActive) {
       await db.execute('UPDATE "Product" SET isActive = 0');
     }
 
     await db.execute({
-      sql: `UPDATE "Product" SET name = ?, description = ?, heroTitle = ?, heroSubtitle = ?, regularPrice = ?, offerPrice = ?, imageUrl = ?, benefits = ?, reviewsData = ?, honesty = ?, isActive = ?, updatedAt = ? WHERE id = ?`,
+      sql: `UPDATE "Product" SET name = ?, slug = ?, description = ?, heroTitle = ?, heroSubtitle = ?, regularPrice = ?, offerPrice = ?, imageUrl = ?, pricingTiers = ?, benefits = ?, reviewsData = ?, honesty = ?, isActive = ?, updatedAt = ? WHERE id = ?`,
       args: [
         data.name,
+        slug,
         data.description || null,
         data.heroTitle || null,
         data.heroSubtitle || null,
         parseFloat(data.regularPrice),
         parseFloat(data.offerPrice),
         data.imageUrl || '/product.png',
+        data.pricingTiers ? JSON.stringify(data.pricingTiers) : null,
         data.benefits ? JSON.stringify(data.benefits) : null,
         data.reviewsData ? JSON.stringify(data.reviewsData) : null,
         data.honesty ? JSON.stringify(data.honesty) : null,

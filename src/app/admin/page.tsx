@@ -32,6 +32,7 @@ export default function AdminDashboard() {
   // Dynamic Product Form
   const [newProduct, setNewProduct] = useState({ 
     name: '', 
+    slug: '',
     description: '', 
     regularPrice: '', 
     offerPrice: '', 
@@ -39,13 +40,16 @@ export default function AdminDashboard() {
     heroTitle: '',
     heroSubtitle: '',
     isActive: false,
+    pricingTiers: [{ qty: 1, price: 699, label: '১ পিস' }, { qty: 2, price: 1200, label: '২ পিস' }],
     benefits: [{ title: '', desc: '' }],
     reviewsData: [{ name: '', location: '', rating: 5, date: '', text: '' }],
     honesty: [{ title: '', desc: '' }]
   });
+  const [editingProduct, setEditingProduct] = useState<any>(null);
 
   const [newUser, setNewUser] = useState({ email: '', password: '', name: '', role: 'moderator' });
-  const [newOrder, setNewOrder] = useState({ name: '', phone: '', address: '', quantity: 1, total: 750, status: 'Confirmed' });
+  const [newOrder, setNewOrder] = useState({ name: '', phone: '', address: '', quantity: 1, total: 699, status: 'Confirmed', source: '' });
+  const [orderCounts, setOrderCounts] = useState<any>({});
 
   useEffect(() => {
     fetchSession();
@@ -81,11 +85,15 @@ export default function AdminDashboard() {
   };
 
   const fetchOrders = async () => {
-    let url = '/api/admin/orders?';
+    let url = '/api/admin/orders?counts=1&';
     if (statusFilter) url += `status=${statusFilter}&`;
     if (searchPhone) url += `phone=${searchPhone}`;
     const res = await fetch(url);
-    if (res.ok) setOrders(await res.json());
+    if (res.ok) {
+      const data = await res.json();
+      if (data.orders) { setOrders(data.orders); setOrderCounts(data.counts || {}); }
+      else setOrders(data);
+    }
   };
 
   const fetchProducts = async () => {
@@ -95,6 +103,7 @@ export default function AdminDashboard() {
       // Parse JSON strings back to arrays
       setProducts(data.map((p: any) => ({
         ...p,
+        pricingTiers: p.pricingTiers ? JSON.parse(p.pricingTiers) : [],
         benefits: p.benefits ? JSON.parse(p.benefits) : [],
         reviewsData: p.reviewsData ? JSON.parse(p.reviewsData) : [],
         honesty: p.honesty ? JSON.parse(p.honesty) : []
@@ -112,6 +121,15 @@ export default function AdminDashboard() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'update_status', id, status })
+    });
+    if (res.ok) fetchOrders();
+  };
+
+  const updateCourierStatus = async (id: string, courierStatus: string) => {
+    const res = await fetch('/api/admin/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'update_courier', id, courierStatus })
     });
     if (res.ok) fetchOrders();
   };
@@ -139,11 +157,48 @@ export default function AdminDashboard() {
       });
       if (res.ok) {
         setShowOrderForm(false);
-        setNewOrder({ name: '', phone: '', address: '', quantity: 1, total: 750, status: 'Confirmed' });
+        setNewOrder({ name: '', phone: '', address: '', quantity: 1, total: 699, status: 'Confirmed', source: '' });
         fetchOrders();
       } else { const d = await res.json(); alert(d.error || 'Failed'); }
     } catch { alert('Network error'); }
   };
+
+  const handleEditProduct = (product: any) => {
+    setEditingProduct(product);
+    setNewProduct({
+      ...product,
+      regularPrice: String(product.regularPrice),
+      offerPrice: String(product.offerPrice),
+      pricingTiers: product.pricingTiers?.length ? product.pricingTiers : [{ qty: 1, price: product.offerPrice, label: '১ পিস' }],
+      benefits: product.benefits?.length ? product.benefits : [{ title: '', desc: '' }],
+      reviewsData: product.reviewsData?.length ? product.reviewsData : [{ name: '', location: '', rating: 5, date: '', text: '' }],
+      honesty: product.honesty?.length ? product.honesty : [{ title: '', desc: '' }],
+    });
+    setShowProductForm(true);
+  };
+
+  const handleSaveProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingProduct) {
+      const res = await fetch('/api/admin/products', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...newProduct, id: editingProduct.id })
+      });
+      if (res.ok) { setShowProductForm(false); setEditingProduct(null); fetchProducts(); }
+    } else {
+      await handleAddProduct(e);
+    }
+  };
+
+  // Pricing tier handlers
+  const handleTierChange = (index: number, key: string, value: any) => {
+    const tiers = [...newProduct.pricingTiers];
+    tiers[index] = { ...tiers[index], [key]: key === 'qty' || key === 'price' ? Number(value) : value };
+    setNewProduct({ ...newProduct, pricingTiers: tiers });
+  };
+  const addTier = () => setNewProduct({ ...newProduct, pricingTiers: [...newProduct.pricingTiers, { qty: 1, price: 0, label: '' }] });
+  const removeTier = (i: number) => setNewProduct({ ...newProduct, pricingTiers: newProduct.pricingTiers.filter((_, idx) => idx !== i) });
 
   const handleEditOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,6 +292,25 @@ export default function AdminDashboard() {
   const totalRevenue = orders.reduce((sum, order) => sum + (order.status === 'Completed' || order.status === 'Confirmed' ? order.total : 0), 0);
   const processingCount = orders.filter(o => o.status === 'Processing').length;
   const highRiskCount = orders.filter(o => o.fraudScore > 50).length;
+
+  // Helper: check if order is from last 24h
+  const isLastDay = (date: string) => (Date.now() - new Date(date).getTime()) < 86400000;
+  const getSourceColor = (src: string) => {
+    if (!src) return { bg: '#333', color: '#aaa' };
+    const s = src.toLowerCase();
+    if (s.includes('facebook') || s.includes('fb')) return { bg: '#1877f2', color: '#fff' };
+    if (s.includes('google')) return { bg: '#ea4335', color: '#fff' };
+    if (s.includes('admin')) return { bg: '#7c3aed', color: '#fff' };
+    if (s.includes('direct')) return { bg: '#059669', color: '#fff' };
+    return { bg: '#444', color: '#fff' };
+  };
+  const getCourierColor = (c: string) => {
+    if (!c) return null;
+    if (c === 'Courier Entry Done') return { bg: '#ea580c', color: '#fff' };
+    if (c === 'Delivered') return { bg: '#16a34a', color: '#fff' };
+    if (c === 'Confirmed by Funds') return { bg: '#7c3aed', color: '#fff' };
+    return { bg: '#555', color: '#fff' };
+  };
 
   if (loading || !session) {
     return <div className="min-h-screen flex items-center justify-center bg-[#111] text-white">Loading...</div>;
@@ -355,7 +429,7 @@ export default function AdminDashboard() {
                   <div className="form-group"><label className="form-label">Customer Name</label><input type="text" className="form-control" value={newOrder.name} onChange={e => setNewOrder({...newOrder, name: e.target.value})} required /></div>
                   <div className="form-group"><label className="form-label">Phone Number</label><input type="text" className="form-control" value={newOrder.phone} onChange={e => setNewOrder({...newOrder, phone: e.target.value})} required /></div>
                   <div className="form-group col-span-2"><label className="form-label">Address</label><textarea className="form-control" value={newOrder.address} onChange={e => setNewOrder({...newOrder, address: e.target.value})} rows={2} required /></div>
-                  <div className="form-group"><label className="form-label">Quantity</label><input type="number" className="form-control" value={newOrder.quantity} onChange={e => setNewOrder({...newOrder, quantity: Number(e.target.value), total: Number(e.target.value) * 750})} /></div>
+                  <div className="form-group"><label className="form-label">Quantity</label><input type="number" className="form-control" value={newOrder.quantity} onChange={e => setNewOrder({...newOrder, quantity: Number(e.target.value), total: Number(e.target.value) === 1 ? 699 : Number(e.target.value) === 2 ? 1200 : Number(e.target.value) * 699})} /></div>
                   <div className="form-group"><label className="form-label">Total (৳)</label><input type="number" className="form-control" value={newOrder.total} onChange={e => setNewOrder({...newOrder, total: Number(e.target.value)})} /></div>
                   <div className="form-group"><label className="form-label">Status</label>
                     <select className="form-control" value={newOrder.status} onChange={e => setNewOrder({...newOrder, status: e.target.value})}>
@@ -366,6 +440,25 @@ export default function AdminDashboard() {
                 </form>
               </div>
             )}
+
+            {/* Status Count Tabs */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem', fontSize: '0.8rem' }}>
+              {[
+                { label: 'All', value: '', count: orderCounts.total },
+                { label: 'Processing', value: 'Processing', count: orderCounts.processing, color: '#eab308' },
+                { label: 'Confirmed', value: 'Confirmed', count: orderCounts.confirmed, color: '#22c55e' },
+                { label: 'Called', value: 'Called', count: orderCounts.called, color: '#3b82f6' },
+                { label: 'Completed', value: 'Completed', count: orderCounts.completed, color: '#16a34a' },
+                { label: 'Incomplete', value: 'Incomplete', count: orderCounts.incomplete, color: '#ef4444' },
+                { label: 'Cancelled', value: 'Cancelled', count: orderCounts.cancelled, color: '#888' },
+                { label: 'Returned', value: 'Returned', count: orderCounts.returned, color: '#f97316' },
+              ].map(tab => (
+                <button key={tab.value} onClick={() => setStatusFilter(tab.value)} style={{ padding: '0.4rem 0.8rem', borderRadius: '6px', border: statusFilter === tab.value ? '1px solid #2bdc3f' : '1px solid #333', backgroundColor: statusFilter === tab.value ? 'rgba(43,220,63,0.15)' : '#1a1a1a', color: statusFilter === tab.value ? '#2bdc3f' : '#aaa', cursor: 'pointer', fontWeight: statusFilter === tab.value ? 'bold' : 'normal', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  {tab.color && <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: tab.color, display: 'inline-block' }} />}
+                  {tab.label} {tab.count != null ? `(${tab.count})` : ''}
+                </button>
+              ))}
+            </div>
 
             <div className="card" style={{ backgroundColor: '#1a1a1a', padding: '0' }}>
               <div style={{ padding: '1.5rem', borderBottom: '1px solid #333', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
@@ -378,57 +471,78 @@ export default function AdminDashboard() {
                     <Search size={18} style={{ position: 'absolute', left: '10px', top: '10px', color: '#666' }} />
                     <input type="text" placeholder="Search phone..." value={searchPhone} onChange={(e) => setSearchPhone(e.target.value)} style={{ backgroundColor: '#0a0a0a', border: '1px solid #333', borderRadius: '4px', padding: '0.5rem 1rem 0.5rem 2.2rem', color: '#fff' }} />
                   </div>
-                  <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ backgroundColor: '#0a0a0a', border: '1px solid #333', borderRadius: '4px', padding: '0.5rem 1rem', color: '#fff' }}>
-                    <option value="">All Statuses</option><option value="Processing">Processing</option><option value="Confirmed">Confirmed</option><option value="Called">Called</option><option value="Phone Off">Phone Off</option><option value="Completed">Completed</option><option value="Returned">Returned</option><option value="Incomplete">Incomplete</option>
-                  </select>
                 </div>
               </div>
 
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1000px' }}>
                 <thead>
-                  <tr style={{ borderBottom: '1px solid #333', color: 'var(--text-muted)', textAlign: 'left', fontSize: '0.9rem' }}>
-                    <th style={{ padding: '1rem 1rem' }}>ORDER ID</th>
-                    <th style={{ padding: '1rem 1rem' }}>CUSTOMER</th>
-                    <th style={{ padding: '1rem 1rem' }}>DATE</th>
-                    <th style={{ padding: '1rem 1rem' }}>STATUS</th>
-                    <th style={{ padding: '1rem 1rem' }}>FRAUD</th>
-                    <th style={{ padding: '1rem 1rem' }}>AMOUNT</th>
-                    <th style={{ padding: '1rem 1rem' }}>ACTIONS</th>
+                  <tr style={{ borderBottom: '1px solid #333', color: 'var(--text-muted)', textAlign: 'left', fontSize: '0.8rem' }}>
+                    <th style={{ padding: '0.8rem 0.6rem' }}>ORDER ID</th>
+                    <th style={{ padding: '0.8rem 0.6rem' }}>CUSTOMER</th>
+                    <th style={{ padding: '0.8rem 0.6rem' }}>DATE</th>
+                    <th style={{ padding: '0.8rem 0.6rem' }}>STATUS</th>
+                    <th style={{ padding: '0.8rem 0.6rem' }}>LABELS</th>
+                    <th style={{ padding: '0.8rem 0.6rem' }}>AMOUNT</th>
+                    <th style={{ padding: '0.8rem 0.6rem' }}>COURIER</th>
+                    <th style={{ padding: '0.8rem 0.6rem' }}>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {orders.map(order => (
+                  {orders.map(order => {
+                    const srcColor = getSourceColor(order.source);
+                    const courColor = getCourierColor(order.courierStatus);
+                    return (
                     <tr key={order.id} style={{ borderBottom: '1px solid #222' }}>
-                      <td style={{ padding: '0.8rem 1rem', fontWeight: 'bold' }}>#{order.id?.slice(-4).toUpperCase()}</td>
-                      <td style={{ padding: '0.8rem 1rem' }}>
-                        <div style={{ fontWeight: 'bold' }}>{order.name}</div>
-                        <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{order.phone}</div>
-                        <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', maxWidth: '180px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{order.address}</div>
+                      <td style={{ padding: '0.6rem', fontWeight: 'bold', fontSize: '0.85rem' }}>#{order.id?.slice(-4).toUpperCase()}</td>
+                      <td style={{ padding: '0.6rem' }}>
+                        <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>{order.name}</div>
+                        <div style={{ color: '#888', fontSize: '0.8rem' }}>{order.phone}</div>
+                        <div style={{ color: '#666', fontSize: '0.7rem', maxWidth: '160px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{order.address}</div>
                       </td>
-                      <td style={{ padding: '0.8rem 1rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>{new Date(order.createdAt).toLocaleString()}</td>
-                      <td style={{ padding: '0.8rem 1rem' }}>
-                        <select value={order.status} onChange={(e) => updateOrderStatus(order.id, e.target.value)} style={{ backgroundColor: order.status === 'Processing' ? '#422006' : order.status === 'Confirmed' ? '#064e3b' : order.status === 'Completed' ? '#14532d' : order.status === 'Returned' || order.status === 'Incomplete' ? '#450a0a' : '#1e1e1e', color: order.status === 'Processing' ? '#fde047' : order.status === 'Confirmed' || order.status === 'Completed' ? '#86efac' : order.status === 'Returned' || order.status === 'Incomplete' ? '#fca5a5' : '#fff', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '4px', padding: '0.25rem 0.5rem', fontSize: '0.8rem', fontWeight: 'bold' }}>
-                          <option value="Processing">Processing</option><option value="Confirmed">Confirmed</option><option value="Called">Called</option><option value="Phone Off">Phone Off</option><option value="Completed">Completed</option><option value="Returned">Returned</option><option value="Incomplete">Incomplete</option>
+                      <td style={{ padding: '0.6rem', color: '#888', fontSize: '0.8rem' }}>{new Date(order.createdAt).toLocaleString()}</td>
+                      <td style={{ padding: '0.6rem' }}>
+                        <select value={order.status} onChange={(e) => updateOrderStatus(order.id, e.target.value)} style={{ backgroundColor: order.status === 'Processing' ? '#422006' : order.status === 'Confirmed' ? '#064e3b' : order.status === 'Completed' ? '#14532d' : order.status === 'Returned' || order.status === 'Incomplete' || order.status === 'Cancelled' ? '#450a0a' : '#1e1e1e', color: order.status === 'Processing' ? '#fde047' : order.status === 'Confirmed' || order.status === 'Completed' ? '#86efac' : order.status === 'Returned' || order.status === 'Incomplete' || order.status === 'Cancelled' ? '#fca5a5' : '#fff', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '4px', padding: '0.2rem 0.4rem', fontSize: '0.75rem', fontWeight: 'bold' }}>
+                          <option value="Processing">Processing</option><option value="Confirmed">Confirmed</option><option value="Called">Called</option><option value="Phone Off">Phone Off</option><option value="Completed">Completed</option><option value="Returned">Returned</option><option value="Incomplete">Incomplete</option><option value="Cancelled">Cancelled</option>
                         </select>
                       </td>
-                      <td style={{ padding: '0.8rem 1rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                          <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: order.fraudScore > 50 ? '#ef4444' : order.fraudScore > 20 ? '#eab308' : '#22c55e' }}></div>
-                          <span style={{ color: order.fraudScore > 50 ? '#ef4444' : '#aaa', fontSize: '0.85rem' }}>{order.fraudScore}</span>
+                      <td style={{ padding: '0.6rem' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', maxWidth: '180px' }}>
+                          {/* Source label */}
+                          {order.source && <span style={{ padding: '0.15rem 0.4rem', borderRadius: '3px', fontSize: '0.65rem', fontWeight: 'bold', backgroundColor: srcColor.bg, color: srcColor.color }}>Source: {order.source}</span>}
+                          {/* Customer name badge */}
+                          <span style={{ padding: '0.15rem 0.4rem', borderRadius: '3px', fontSize: '0.65rem', fontWeight: 'bold', backgroundColor: '#374151', color: '#d1d5db' }}>{order.name?.split(' ')[0]}</span>
+                          {/* Last day label */}
+                          {isLastDay(order.createdAt) && <span style={{ padding: '0.15rem 0.4rem', borderRadius: '3px', fontSize: '0.65rem', fontWeight: 'bold', backgroundColor: '#7c2d12', color: '#fdba74' }}>🕐 Last Day</span>}
+                          {/* Incomplete info label */}
+                          {order.status === 'Incomplete' && <span style={{ padding: '0.15rem 0.4rem', borderRadius: '3px', fontSize: '0.65rem', fontWeight: 'bold', backgroundColor: '#7f1d1d', color: '#fca5a5' }}>⚠ Incomplete</span>}
+                          {/* Fraud warning */}
+                          {order.fraudScore > 20 && <span style={{ padding: '0.15rem 0.4rem', borderRadius: '3px', fontSize: '0.65rem', fontWeight: 'bold', backgroundColor: order.fraudScore > 50 ? '#7f1d1d' : '#78350f', color: order.fraudScore > 50 ? '#fca5a5' : '#fde047' }}>⚡ {order.fraudScore > 50 ? 'High Risk' : 'Suspect'}</span>}
+                          {/* Product name */}
+                          {order.productName && <span style={{ padding: '0.15rem 0.4rem', borderRadius: '3px', fontSize: '0.65rem', backgroundColor: '#1e3a5f', color: '#93c5fd' }}>{order.productName}</span>}
                         </div>
-                        {order.fraudReason && <div style={{ fontSize: '0.7rem', color: '#ef4444', marginTop: '0.2rem', maxWidth: '120px' }}>{order.fraudReason}</div>}
                       </td>
-                      <td style={{ padding: '0.8rem 1rem', fontWeight: 'bold' }}>৳{order.total}</td>
-                      <td style={{ padding: '0.8rem 1rem' }}>
-                        <div style={{ display: 'flex', gap: '0.5rem' }}>
-                          <button onClick={() => setEditingOrder({...order})} title="Edit" style={{ background: 'none', border: '1px solid #444', borderRadius: '4px', color: '#eab308', cursor: 'pointer', padding: '0.3rem' }}>✏️</button>
-                          <button onClick={() => handleDeleteOrder(order.id)} title="Delete" style={{ background: 'none', border: '1px solid #444', borderRadius: '4px', color: '#ef4444', cursor: 'pointer', padding: '0.3rem' }}><Trash2 size={14} /></button>
+                      <td style={{ padding: '0.6rem', fontWeight: 'bold', fontSize: '0.9rem' }}>৳{order.total}</td>
+                      <td style={{ padding: '0.6rem' }}>
+                        <select value={order.courierStatus || ''} onChange={(e) => updateCourierStatus(order.id, e.target.value)} style={{ backgroundColor: courColor?.bg || '#1e1e1e', color: courColor?.color || '#888', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '4px', padding: '0.2rem 0.3rem', fontSize: '0.7rem', fontWeight: 'bold' }}>
+                          <option value="">— None —</option>
+                          <option value="Courier Entry Done">Courier Entry</option>
+                          <option value="Delivered">Delivered</option>
+                          <option value="Confirmed by Funds">Confirmed Funds</option>
+                        </select>
+                      </td>
+                      <td style={{ padding: '0.6rem' }}>
+                        <div style={{ display: 'flex', gap: '0.3rem' }}>
+                          <button onClick={() => setEditingOrder({...order})} title="Edit" style={{ background: 'none', border: '1px solid #444', borderRadius: '4px', color: '#eab308', cursor: 'pointer', padding: '0.25rem' }}>✏️</button>
+                          <button onClick={() => handleDeleteOrder(order.id)} title="Delete" style={{ background: 'none', border: '1px solid #444', borderRadius: '4px', color: '#ef4444', cursor: 'pointer', padding: '0.25rem' }}><Trash2 size={14} /></button>
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
         )}
@@ -449,9 +563,9 @@ export default function AdminDashboard() {
             {showProductForm && (
               <div className="card mb-8" style={{ backgroundColor: '#1a1a1a', border: '1px solid var(--primary-color)' }}>
                 <h3 style={{ marginBottom: '1.5rem', fontSize: '1.2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                   <ShieldAlert className="text-yellow-500"/> Saving a product as "Active" will replace the entire landing page content!
+                   <ShieldAlert className="text-yellow-500"/> {editingProduct ? 'Edit Product' : 'Saving as "Active" replaces the landing page!'}
                 </h3>
-                <form onSubmit={handleAddProduct} className="space-y-8">
+                <form onSubmit={handleSaveProduct} className="space-y-8">
                   
                   {/* Basic Info */}
                   <div className="bg-[#111] p-6 rounded-xl border border-[#333] space-y-4">
@@ -473,7 +587,36 @@ export default function AdminDashboard() {
                         <label className="form-label">Offer Price (৳)</label>
                         <input type="number" className="form-control" value={newProduct.offerPrice} onChange={e => setNewProduct({...newProduct, offerPrice: e.target.value})} required />
                       </div>
+                      <div className="form-group">
+                        <label className="form-label">URL Slug (auto-generated)</label>
+                        <input type="text" className="form-control" placeholder="e.g. xxxl-essential-oil" value={newProduct.slug} onChange={e => setNewProduct({...newProduct, slug: e.target.value})} />
+                      </div>
                     </div>
+                  </div>
+
+                  {/* Pricing Tiers */}
+                  <div className="bg-[#111] p-6 rounded-xl border border-[#333] space-y-4">
+                    <div className="flex justify-between items-center border-b border-[#333] pb-2">
+                      <h4 className="text-lg font-bold text-white">1.5 Pricing Tiers (Package Offers)</h4>
+                      <button type="button" onClick={addTier} className="text-sm bg-[#333] hover:bg-[#444] px-3 py-1 rounded text-white">+ Add Tier</button>
+                    </div>
+                    <p className="text-xs text-gray-500">Each tier is a package deal. E.g. 1 piece = ৳699, 2 pieces = ৳1200 (total price, not per-unit).</p>
+                    {newProduct.pricingTiers.map((tier, i) => (
+                      <div key={i} className="flex gap-3 items-center bg-[#0a0a0a] p-3 rounded border border-[#222]">
+                        <div className="form-group flex-1" style={{marginBottom:0}}>
+                          <input type="text" placeholder="Label (e.g. ১ পিস)" className="form-control text-sm" value={tier.label} onChange={e => handleTierChange(i, 'label', e.target.value)} required />
+                        </div>
+                        <div className="form-group" style={{marginBottom:0, width:'80px'}}>
+                          <input type="number" placeholder="Qty" className="form-control text-sm" value={tier.qty} onChange={e => handleTierChange(i, 'qty', e.target.value)} required />
+                        </div>
+                        <div className="form-group" style={{marginBottom:0, width:'120px'}}>
+                          <input type="number" placeholder="Total ৳" className="form-control text-sm" value={tier.price} onChange={e => handleTierChange(i, 'price', e.target.value)} required />
+                        </div>
+                        {newProduct.pricingTiers.length > 1 && (
+                          <button type="button" onClick={() => removeTier(i)} className="text-red-500 hover:text-red-400"><Trash2 size={16}/></button>
+                        )}
+                      </div>
+                    ))}
                   </div>
 
                   {/* Landing Page Hero Text */}
@@ -557,7 +700,10 @@ export default function AdminDashboard() {
                     </label>
                   </div>
 
-                  <button type="submit" className="btn btn-primary w-full text-lg py-4">Save New Product Workflow</button>
+                  <div className="flex gap-4">
+                    <button type="submit" className="btn btn-primary flex-1 text-lg py-4">{editingProduct ? 'Update Product' : 'Save New Product'}</button>
+                    {editingProduct && <button type="button" onClick={() => { setEditingProduct(null); setShowProductForm(false); }} style={{ padding: '1rem 2rem', backgroundColor: '#333', border: 'none', color: '#fff', borderRadius: '8px', cursor: 'pointer' }}>Cancel</button>}
+                  </div>
                 </form>
               </div>
             )}
@@ -565,13 +711,10 @@ export default function AdminDashboard() {
             <div className="grid md:grid-cols-2 gap-6">
               {products.map(product => (
                 <div key={product.id} className="card relative overflow-hidden" style={{ backgroundColor: '#1a1a1a', border: product.isActive ? '2px solid #2bdc3f' : '1px solid #333' }}>
-                  <button 
-                    onClick={() => handleDeleteProduct(product.id)}
-                    className="absolute top-4 right-4 text-red-500 hover:text-red-400 bg-[#111] p-2 rounded-full border border-red-500/20"
-                    title="Delete Flow"
-                  >
-                    <Trash2 size={20} />
-                  </button>
+                  <div className="absolute top-4 right-4 flex gap-2">
+                    <button onClick={() => handleEditProduct(product)} className="text-yellow-500 hover:text-yellow-400 bg-[#111] p-2 rounded-full border border-yellow-500/20" title="Edit">✏️</button>
+                    <button onClick={() => handleDeleteProduct(product.id)} className="text-red-500 hover:text-red-400 bg-[#111] p-2 rounded-full border border-red-500/20" title="Delete"><Trash2 size={18} /></button>
+                  </div>
                   
                   {product.isActive && (
                     <div className="absolute top-4 left-4 bg-[#2bdc3f] text-black px-3 py-1 rounded-full text-xs font-bold tracking-wide animate-pulse">
@@ -598,11 +741,19 @@ export default function AdminDashboard() {
                         </div>
                       </div>
 
-                      <div className="flex gap-3 text-xs text-gray-400">
+                      <div className="flex gap-2 flex-wrap text-xs text-gray-400 mb-3">
                         <span className="bg-[#222] px-2 py-1 rounded">{product.benefits?.length || 0} Benefits</span>
                         <span className="bg-[#222] px-2 py-1 rounded">{product.reviewsData?.length || 0} Reviews</span>
                         <span className="bg-[#222] px-2 py-1 rounded">{product.honesty?.length || 0} Features</span>
+                        <span className="bg-[#222] px-2 py-1 rounded">{product.pricingTiers?.length || 0} Tiers</span>
                       </div>
+                      {product.pricingTiers?.length > 0 && (
+                        <div className="flex gap-2 flex-wrap">
+                          {product.pricingTiers.map((t: any, ti: number) => (
+                            <span key={ti} style={{ padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.7rem', fontWeight: 'bold', backgroundColor: '#1e3a5f', color: '#93c5fd' }}>{t.label}: ৳{t.price}</span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

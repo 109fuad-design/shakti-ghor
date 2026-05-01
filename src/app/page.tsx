@@ -12,6 +12,7 @@ export default function LandingPage() {
     phone: '',
     address: '',
     quantity: 1,
+    selectedTier: 0,
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -21,7 +22,12 @@ export default function LandingPage() {
     fetch('/api/active-product').then(r=>r.json()).then(d=>{if(d&&!d.error)setAp(d)}).catch(()=>{});
   }, []);
 
-  const price = ap?.offerPrice || 750;
+  const pricingTiers = ap?.pricingTiers?.length ? ap.pricingTiers : [
+    { qty: 1, price: 699, label: '১ পিস' },
+    { qty: 2, price: 1200, label: '২ পিস' }
+  ];
+  const selectedTier = pricingTiers[formData.selectedTier] || pricingTiers[0];
+  const price = selectedTier.price;
   const regPrice = ap?.regularPrice || 1200;
   const pName = ap?.name || 'XXXL Essential Oil';
   const pImg = ap?.imageUrl || '/product.png';
@@ -48,11 +54,9 @@ export default function LandingPage() {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const handleQuantityChange = (amount: number) => {
-    const newQuantity = formData.quantity + amount;
-    if (newQuantity > 0 && newQuantity <= 10) {
-      setFormData({ ...formData, quantity: newQuantity });
-    }
+  const handleTierSelect = (tierIndex: number) => {
+    const tier = pricingTiers[tierIndex];
+    setFormData({ ...formData, selectedTier: tierIndex, quantity: tier.qty });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -69,7 +73,7 @@ export default function LandingPage() {
       const response = await fetch('/api/order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...formData, selectedTier: formData.selectedTier }),
       });
 
       const data = await response.json();
@@ -214,7 +218,7 @@ export default function LandingPage() {
           <div style={{ position: 'relative', border: '4px solid #333', borderRadius: '20px', overflow: 'hidden', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
             <img src={pImg} alt={pName} width={600} height={400} style={{ width: '100%', height: 'auto', display: 'block' }} />
             <div style={{ position: 'absolute', bottom: '1rem', right: '1rem', backgroundColor: '#2bdc3f', color: '#000', padding: '0.5rem 1rem', borderRadius: '8px', fontWeight: 'bold' }}>
-              মাত্র ৳{price}
+              ৳{pricingTiers[0]?.price || 699} থেকে
             </div>
           </div>
         </div>
@@ -227,8 +231,24 @@ export default function LandingPage() {
             অফারটি শেষ হতে বাকি: {formatTime(timeLeft)}
           </div>
           
-          <h2 style={{ fontSize: '3rem', marginBottom: '1rem' }}>অফার মূল্য: <span style={{ color: '#2bdc3f' }}>৳{price}</span> <del style={{ color: '#666', fontSize: '1.5rem' }}>৳{regPrice}</del></h2>
-          <p style={{ fontSize: '1.5rem', color: '#fff', marginBottom: '3rem' }}>🎉 আজ অর্ডার করলে ডেলিভারি চার্জ সম্পূর্ণ ফ্রি!</p>
+          <h2 style={{ fontSize: '3rem', marginBottom: '1rem' }}>অফার মূল্য: <span style={{ color: '#2bdc3f' }}>৳{pricingTiers[0]?.price || 699}</span> থেকে <del style={{ color: '#666', fontSize: '1.5rem' }}>৳{regPrice}</del></h2>
+          <p style={{ fontSize: '1.5rem', color: '#fff', marginBottom: '2rem' }}>🎉 আজ অর্ডার করলে ডেলিভারি চার্জ সম্পূর্ণ ফ্রি!</p>
+
+          {/* Pricing Tier Cards */}
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '3rem' }}>
+            {pricingTiers.map((tier: any, idx: number) => {
+              const isSelected = formData.selectedTier === idx;
+              const savings = (regPrice * tier.qty) - tier.price;
+              return (
+                <div key={idx} onClick={() => handleTierSelect(idx)} style={{ cursor: 'pointer', padding: '1.5rem 2rem', borderRadius: '16px', border: isSelected ? '3px solid #2bdc3f' : '2px solid #444', backgroundColor: isSelected ? 'rgba(43,220,63,0.1)' : '#1a1a1a', minWidth: '180px', textAlign: 'center', transition: 'all 0.3s', transform: isSelected ? 'scale(1.05)' : 'scale(1)', position: 'relative', overflow: 'hidden' }}>
+                  {isSelected && <div style={{ position: 'absolute', top: '0', left: '0', right: '0', height: '3px', background: 'linear-gradient(90deg, #2bdc3f, #22c55e)' }} />}
+                  <div style={{ fontSize: '0.85rem', color: '#aaa', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '1px' }}>{tier.label}</div>
+                  <div style={{ fontSize: '2rem', fontWeight: 'bold', color: isSelected ? '#2bdc3f' : '#fff', marginBottom: '0.5rem' }}>৳{tier.price}</div>
+                  {savings > 0 && <div style={{ fontSize: '0.8rem', color: '#eab308', backgroundColor: 'rgba(234,179,8,0.15)', padding: '0.2rem 0.6rem', borderRadius: '4px', display: 'inline-block' }}>সেভ ৳{savings}</div>}
+                </div>
+              );
+            })}
+          </div>
           
           <div className="grid md:grid-cols-3 gap-4 text-center">
             <div style={{ padding: '2rem', border: '1px solid #333', borderRadius: '12px' }}>
@@ -390,12 +410,16 @@ export default function LandingPage() {
                   ></textarea>
                 </div>
                 
-                <div className="form-group" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#2a2a2a', padding: '1rem', borderRadius: '8px' }}>
-                  <label className="form-label" style={{ marginBottom: 0 }}>পরিমাণ (Quantity)</label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                    <button type="button" onClick={() => handleQuantityChange(-1)} style={{ width: '30px', height: '30px', borderRadius: '50%', border: 'none', backgroundColor: '#444', color: '#fff', cursor: 'pointer', fontSize: '1.2rem' }}>-</button>
-                    <span style={{ fontSize: '1.2rem', fontWeight: 'bold' }}>{formData.quantity}</span>
-                    <button type="button" onClick={() => handleQuantityChange(1)} style={{ width: '30px', height: '30px', borderRadius: '50%', border: 'none', backgroundColor: '#444', color: '#fff', cursor: 'pointer', fontSize: '1.2rem' }}>+</button>
+                {/* Pricing Tier Selection in Form */}
+                <div className="form-group" style={{ backgroundColor: '#2a2a2a', padding: '1rem', borderRadius: '8px' }}>
+                  <label className="form-label" style={{ marginBottom: '0.75rem' }}>প্যাকেজ সিলেক্ট করুন</label>
+                  <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                    {pricingTiers.map((tier: any, idx: number) => (
+                      <button key={idx} type="button" onClick={() => handleTierSelect(idx)} style={{ flex: 1, padding: '0.75rem', borderRadius: '8px', border: formData.selectedTier === idx ? '2px solid #2bdc3f' : '1px solid #555', backgroundColor: formData.selectedTier === idx ? 'rgba(43,220,63,0.15)' : '#333', color: '#fff', cursor: 'pointer', textAlign: 'center', transition: 'all 0.2s' }}>
+                        <div style={{ fontWeight: 'bold', fontSize: '0.95rem' }}>{tier.label}</div>
+                        <div style={{ color: formData.selectedTier === idx ? '#2bdc3f' : '#aaa', fontWeight: 'bold' }}>৳{tier.price}</div>
+                      </button>
+                    ))}
                   </div>
                 </div>
 
@@ -419,15 +443,15 @@ export default function LandingPage() {
                     </div>
                     <div>
                       <div style={{ fontWeight: 'bold' }}>{pName}</div>
-                      <div style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>পরিমাণ: {formData.quantity}</div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>{selectedTier.label} (×{selectedTier.qty})</div>
                     </div>
                   </div>
-                  <div style={{ fontWeight: 'bold' }}>৳{price * formData.quantity}</div>
+                  <div style={{ fontWeight: 'bold' }}>৳{price}</div>
                 </div>
                 
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem', color: 'var(--text-muted)' }}>
                   <span>সাবটোটাল</span>
-                  <span>৳{price * formData.quantity}</span>
+                  <span>৳{price}</span>
                 </div>
                 
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1.5rem', color: 'var(--text-muted)' }}>
@@ -437,7 +461,7 @@ export default function LandingPage() {
                 
                 <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '1rem', borderTop: '1px solid #333', fontSize: '1.5rem', fontWeight: 'bold' }}>
                   <span>মোট</span>
-                  <span style={{ color: '#fff' }}>৳{price * formData.quantity}</span>
+                  <span style={{ color: '#fff' }}>৳{price}</span>
                 </div>
               </div>
               

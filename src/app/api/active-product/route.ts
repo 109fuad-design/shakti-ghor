@@ -11,11 +11,16 @@ export async function GET() {
       return NextResponse.json({
         id: 'fallback',
         name: 'XXXL Essential Oil',
-        heroTitle: '🔥 অরিজিনাল লং লাস্টিং অয়েল',
-        heroSubtitle: 'প্রাকৃতিক উপাদানে তৈরি ১০০% কার্যকরী এসেনশিয়াল অয়েল। কোনো পার্শ্ব প্রতিক্রিয়া ছাড়াই কনফিডেন্স বাড়ান।',
+        slug: 'xxxl-essential-oil',
+        heroTitle: '🔥 অরিজিনাল লং লাস্টিং অয়েল',
+        heroSubtitle: 'প্রাকৃতিক উপাদানে তৈরি ১০০% কার্যকরী এসেনশিয়াল অয়েল। কোনো পার্শ্ব প্রতিক্রিয়া ছাড়াই কনফিডেন্স বাড়ান।',
         regularPrice: 1200,
-        offerPrice: 750,
+        offerPrice: 699,
         imageUrl: '/product.png',
+        pricingTiers: [
+          { qty: 1, price: 699, label: '১ পিস' },
+          { qty: 2, price: 1200, label: '২ পিস' }
+        ],
         benefits: [],
         reviewsData: [],
         honesty: []
@@ -25,6 +30,10 @@ export async function GET() {
     const p = result.rows[0];
     return NextResponse.json({
       ...p,
+      pricingTiers: p.pricingTiers ? JSON.parse(p.pricingTiers as string) : [
+        { qty: 1, price: Number(p.offerPrice) || 699, label: '১ পিস' },
+        { qty: 2, price: (Number(p.offerPrice) || 699) * 2 - 200, label: '২ পিস' }
+      ],
       benefits: p.benefits ? JSON.parse(p.benefits as string) : [],
       reviewsData: p.reviewsData ? JSON.parse(p.reviewsData as string) : [],
       honesty: p.honesty ? JSON.parse(p.honesty as string) : []

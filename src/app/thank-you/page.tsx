@@ -25,7 +25,7 @@ function ThankYouContent() {
   }, [orderId]);
 
   const qty = order?.quantity || 1;
-  const total = order?.total || 750;
+  const total = order?.total || 699;
   const unitPrice = total / qty;
   const pName = product?.name || 'XXXL Essential Oil';
   const pImg = product?.imageUrl || '/product.png';

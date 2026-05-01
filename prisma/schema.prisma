@@ -11,28 +11,39 @@ datasource db {
 }
 
 model Order {
-  id          String   @id @default(cuid())
-  name        String
-  phone       String
-  address     String
-  quantity    Int      @default(1)
-  total       Float    @default(750)
-  ipAddress   String?
-  status      String   @default("Processing") // Processing, Confirmed, Called, Phone Off, Completed, Returned, Incomplete
-  fraudScore  Int      @default(0)
-  fraudReason String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id            String   @id @default(cuid())
+  name          String
+  phone         String
+  address       String
+  quantity      Int      @default(1)
+  total         Float    @default(699)
+  ipAddress     String?
+  status        String   @default("Processing") // Processing, Confirmed, Called, Phone Off, Completed, Returned, Incomplete, Cancelled
+  fraudScore    Int      @default(0)
+  fraudReason   String?
+  source        String?  // Order source: Facebook, Direct, Organic, etc.
+  courierStatus String?  // Courier phase: Courier Entry Done, Delivered, Confirmed by Funds
+  productId     String?  // Which product was ordered
+  productName   String?  // Denormalized product name for display
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
 
 model Product {
-  id          String   @id @default(cuid())
-  name        String
-  description String?
-  regularPrice Float
-  offerPrice   Float
-  imageUrl    String?
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id            String   @id @default(cuid())
+  name          String
+  slug          String?  @unique // URL slug for dedicated landing page
+  description   String?
+  regularPrice  Float
+  offerPrice    Float
+  imageUrl      String?
+  pricingTiers  String?  // JSON: [{qty, price, label}]
+  heroTitle     String?
+  heroSubtitle  String?
+  benefits      String?  // JSON array
+  reviewsData   String?  // JSON array
+  honesty       String?  // JSON array
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
